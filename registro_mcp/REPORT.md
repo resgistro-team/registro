@@ -1,6 +1,6 @@
 # Honors Contract Final Report: Registro MCP Server
 
-**To:** Professor [Name], COSC 482W
+**To:** Professor Biswajit Panja, COSC 482W
 **From:** Kwabena Adu Adjei
 **Date:** December 2026
 
@@ -10,7 +10,7 @@ Demo video: submitted with this report
 
 ---
 
-Dear Professor [Name],
+Dear Professor Panja,
 
 For my honors contract, I proposed to extend Registro, our COSC 482W team project, with a **Model Context Protocol (MCP) server**. The server lets AI assistants use Registro directly, so a person doesn't have to navigate the website for every task. My proposal's example was a person asking, *"Find me a technology event on Registro this week and register me for it,"* with the assistant completing the request through the MCP server.
 
