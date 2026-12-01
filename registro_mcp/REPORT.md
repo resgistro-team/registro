@@ -135,7 +135,14 @@ What I built for each part:
 ### End-to-end tests with real assistants
 
 - **Claude.** I added the server as a custom connector, signed in through the consent screen, and called the tools from Claude. They returned the live upcoming events from registro.world.
-- **ChatGPT.** I added it as a custom MCP server, signed in, and ran the demo: search, details, registration, then checking that the registration appears on registro.world. This is shown in the demo video.
+- **ChatGPT.** I added it as a custom MCP server and signed in through the consent screen. Then I ran the demo:
+  - ChatGPT searched this week's events and recommended some;
+  - it showed one event's details, including spots left;
+  - it registered me, and the event's spots went from 120 to 119;
+  - it listed my registrations;
+  - the event appeared under My events on registro.world.
+
+  Before running `register_for_event`, ChatGPT stopped and asked me to approve it; the read tools ran without asking. That is the read and write hints at work. All of this is in the demo video.
 - **Ask Registro.** The chat on the Registro website uses this server as its toolset. Its backend lists the MCP server's tools, gives them to the model, and calls them with the signed-in visitor's token. So every Ask Registro conversation also exercises the MCP server. Its backend has 15 tests of its own, all passing.
 
 ## 7. Deployment
