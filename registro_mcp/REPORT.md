@@ -1,179 +1,159 @@
-# Registro MCP Server: Technical Report
+# Honors Contract Final Report: Registro MCP Server
 
-**Kwabena Adu Adjei** · COSC 482W Honors Contract · December 2026
+**To:** Professor [Name], COSC 482W
+**From:** Kwabena Adu Adjei
+**Date:** December 2026
 
-Source: [github.com/resgistro-team/registro/tree/main/registro_mcp](https://github.com/resgistro-team/registro/tree/main/registro_mcp)
+Source code: https://github.com/resgistro-team/registro/tree/main/registro_mcp
 Live server: `https://registro-mcp.vercel.app/mcp`
+Demo video: submitted with this report
 
-## 1. Summary
+---
 
-Registro is my COSC 482W team's event platform (https://registro.world). People find events, register, and keep track of what they're going to. For my honors contract I built, on my own, a **Model Context Protocol (MCP) server** for Registro. It lets AI assistants such as Claude and ChatGPT use Registro directly. A person can say "find me a tech event this week and register me for it", and the assistant searches, shows the options, and saves their spot, signed in as that person.
+Dear Professor [Name],
 
-The server is deployed, connected to the live Registro API, and works from both Claude and ChatGPT. It offers the five tools in my proposal, plus one more (cancel a registration). It covers them with 14 automated tests. The same server also powers "Ask Registro", the chat assistant on the Registro website.
+For my honors contract, I proposed to extend Registro, our COSC 482W team project, with a **Model Context Protocol (MCP) server**. The server lets AI assistants use Registro directly, so a person doesn't have to navigate the website for every task. My proposal's example was a person asking, *"Find me a technology event on Registro this week and register me for it,"* with the assistant completing the request through the MCP server.
 
-## 2. Goal and scope
+That now works. The server is live and connected to the real Registro service. I have used it from both ChatGPT and Claude. In the demo video, I ask ChatGPT what is happening this week, ask about one event, and ask it to register me. ChatGPT finds the events through my server, shows the details, asks me to approve the registration, and saves my spot. The registration then appears on the Registro website.
 
-The proposal committed to five tools. All five are delivered, plus one addition:
+The rest of this report goes through my proposal point by point: first the five functions it listed, then each part of the individual work it committed me to.
 
-| Proposal | Tool | Status |
+## 1. The functions in my proposal
+
+My proposal listed five functions. Each one is an MCP **tool**: a named action with a description and typed inputs that an AI assistant can discover and call.
+
+| Proposal | Tool | What it does |
 |---|---|---|
-| Search events | `search_events` | Delivered |
-| Get event details | `get_event_details` | Delivered |
-| View upcoming events | `list_upcoming_events` | Delivered |
-| View my registered events | `list_my_events` | Delivered |
-| Register for an event | `register_for_event` | Delivered |
-| (Not in the proposal) | `cancel_registration` | Added, so a registration made by mistake can be undone the same way it was made |
+| Searching for events | `search_events` | Finds events by keywords, category, and time window (today, this week, or all upcoming) |
+| Retrieving event details | `get_event_details` | Returns one event's description, time, place, and spots left |
+| Viewing upcoming events | `list_upcoming_events` | Lists what's happening in the next few days, soonest first |
+| Viewing registered events | `list_my_events` | Lists the events the signed-in person is registered for |
+| Registering for an event | `register_for_event` | Saves the signed-in person a spot |
 
-The proposal also required me to handle authentication and permissions, test the integration, document the architecture, and demo it in an MCP-compatible assistant. Sections 5 to 7 cover these, and the demo video shows it working in ChatGPT.
+All five are delivered. I also added a sixth tool, `cancel_registration`, so that a registration made by mistake can be undone the same way it was made.
 
-## 3. Architecture
+## 2. The work my proposal committed me to
+
+My proposal said my individual work would include six things. I address each one below.
+
+### 2.1 Designing the MCP tools
+
+I wrote the server in Python with the official MCP SDK. Each tool is a typed Python function:
+- The function name becomes the tool name.
+- The docstring becomes the description the AI reads to decide when to use it.
+- The type hints become the input rules. For example, the time window only accepts `today`, `this_week`, or `upcoming`, so a bad value is rejected before my code runs.
+
+The main design decisions:
+- **Short results.** Each event is reduced to what a conversation needs: title, time, place, spots left, and a link. Less text means fewer mistakes by the AI, and internal data never reaches the chat.
+- **Read and write labels.** Each tool is marked as read-only or as one that changes data. Assistants use these labels to decide when to ask the person first. In the demo, ChatGPT ran the search and details tools on its own, but stopped and asked me to approve the registration.
+- **Confirm before acting.** The tool descriptions tell the AI to confirm the exact event with the person before registering or cancelling.
+- **Plain-English errors.** When Registro refuses a request, the server says why in a sentence the AI can repeat, such as "That event is full. There are no spots left."
+
+### 2.2 Connecting the tools to Registro's backend
 
 ```mermaid
 flowchart LR
-    A[AI assistant<br/>Claude · ChatGPT] -- MCP over HTTPS --> M[Registro MCP server]
-    M -- REST + the person's token --> API[Registro API]
-    API --> DB[(Postgres)]
-    A -. OAuth 2.1 sign-in .-> S[Supabase Auth]
-    S -. consent screen .-> W[registro.world/oauth/consent]
-    M -. verifies tokens .-> S
-    API -. verifies tokens .-> S
+    A[AI assistant<br/>ChatGPT · Claude] -- MCP over HTTPS --> M[Registro MCP server]
+    M -- "the person's own sign-in" --> API[Registro API]
+    API --> DB[(Database)]
 ```
 
-**The main decision: the MCP server is a thin adapter.** It has no database access, holds no data, and has no admin keys. Every tool calls the existing Registro API, the same one the website uses, with the signed-in person's own token. I chose this over querying the database directly for three reasons:
+The most important decision was **not** to give the MCP server its own access to the database. Every tool calls the same Registro API that the website uses, with the signed-in person's own credentials. This means:
+- **The same rules apply.** Capacity limits, double registration, private drafts, and events that have already started are all enforced by the API. An assistant can't do anything the website wouldn't let the person do.
+- **The server holds nothing sensitive.** It has no database password or admin key. Its settings contain only public values.
+- **It stays in sync.** When my teammates change a rule in the API, the assistant follows it automatically.
 
-- **One set of rules.** The API already enforces capacity limits, double registration, unpublished drafts and events that have already started. An assistant can't do anything the website wouldn't let the person do.
-- **Least privilege.** The server's configuration contains only public values. If it leaked, it would expose nothing.
-- **No drift.** When my teammates change a rule in the API, the assistant follows it automatically.
+### 2.3 Handling authentication and permissions
 
-The cost is one extra network hop per tool call. For a conversational interface, that is not noticeable.
+Registering has to happen **as the person** who is asking, so the assistant needs that person's sign-in. MCP uses the OAuth 2.1 standard for this. Registro already signs people in with Supabase, which can act as an OAuth server, so assistants sign in with people's existing Registro accounts. There is no second account system.
 
-## 4. Implementation
+When someone connects Registro to their assistant:
+1. The assistant contacts my server and is told it needs a sign-in, and where to get one.
+2. The assistant registers itself with Supabase and opens Registro's sign-in page.
+3. The person signs in and sees a consent screen I built for the website: *"Let ChatGPT use Registro?"* It lists what the assistant will be able to do. The person chooses **Allow** or **Don't allow**.
+4. The assistant receives a token for that person. Every tool call carries it.
+5. My server checks the token with Supabase before running any tool, then passes it to the Registro API, which checks it again.
 
-The server is written in Python with the official MCP SDK (`mcp` 2.x) and `httpx`. It is about 360 lines across three files:
+**Permissions** follow the person's own account. A person can only see their own registrations and only register themselves. Tools that need a sign-in say so clearly if there isn't one. The consent screen also refuses requests sent from other websites, so another site can't approve access on someone's behalf.
 
-| File | Role |
-|---|---|
-| `server.py` | Declares the server and its six tools, and builds the hosted HTTP app |
-| `auth.py` | Verifies sign-in tokens with Supabase |
-| `registro_api.py` | Calls the Registro API and turns its error codes into plain sentences |
+### 2.4 Testing the integration
 
-**How a tool is defined.** In the SDK, a tool is a typed, async Python function. The function's name becomes the tool name. Its docstring becomes the description the model reads to decide when to use it. Its type hints become a JSON Schema for its inputs. For example, `when: Literal["today", "this_week", "upcoming"]` becomes a fixed list of choices, and `days: int` with `ge=1, le=60` becomes a bounded number. Invalid input is rejected before any of my code runs.
+**Automated tests.** The server has 14 automated tests, all passing. They replace the Registro API and Supabase with fakes, so they never touch real data.
+- **Tool tests (9).** These drive the server through a real MCP client and check that:
+  - the right tools are offered;
+  - search filters reach the API;
+  - bad input is rejected;
+  - personal tools require sign-in;
+  - registering uses the person's own sign-in;
+  - errors come back as plain sentences.
+- **Sign-in tests (5).** These run the hosted server and check that:
+  - it tells assistants where to sign in;
+  - missing or forged tokens are refused;
+  - a signed-in call reaches the API as that person;
+  - requests aimed at another host are refused.
 
-**Design choices in the tools:**
+**Tests with real assistants.**
+- **Claude:** I connected the server and called its tools; they returned live events from Registro.
+- **ChatGPT:** I connected it and ran the full flow shown in the demo video. The event's spots dropped from 80 to 79 when I registered, and the registration appeared on registro.world.
 
-- **Summaries, not database rows.** Each event is cut down to what a conversation needs: title, category, start and end, location, spots left, how many are going, and a link. Less text means fewer mistakes by the model, and no internal fields (such as organizer IDs) reach the chat.
-- **Behaviour hints.** Each tool declares MCP `ToolAnnotations`. Read tools are marked read-only; `register_for_event` is marked as a non-destructive write; `cancel_registration` is marked destructive. Assistants use these hints to decide when to ask the person for approval.
-- **Confirm before acting.** The server's instructions and the write tools' descriptions tell the model to confirm the exact event (title and time) before registering or cancelling.
-- **Errors as sentences.** API error codes such as `EVENT_FULL` or `ALREADY_REGISTERED` become sentences ("That event is full. There are no spots left."). The assistant can relay them instead of guessing what went wrong.
-- **Time zones.** The API stores times in UTC. The server says so in its instructions and asks the model to convert to the person's local time when it answers.
+I also built "Ask Registro", a chat assistant on the Registro website, on top of this server. Every conversation there uses the same tools, so the server is exercised by real use, not only by tests.
 
-**Transports.** Hosted, the server uses MCP's Streamable HTTP transport in **stateless** mode with JSON responses. Vercel may answer each request from a fresh serverless instance, so no session state can live in memory. The server only accepts requests addressed to its own host, which guards against DNS-rebinding attacks. Locally, `python server.py` runs over stdio for the MCP Inspector and Claude Desktop.
+### 2.5 Documenting the architecture
 
-## 5. Authentication and permissions
+The repository includes:
+- `registro_mcp/ARCHITECTURE.md`: the design, the sign-in sequence step by step, and the reasons behind each decision.
+- `registro_mcp/README.md`: setup instructions, the list of tools, how to host the server, and how to connect it to ChatGPT or Claude.
+- This report.
 
-Registering has to happen **as the person**, so the assistant needs that person's sign-in. The MCP specification uses **OAuth 2.1**. The MCP server is a *resource server*, and a separate *authorization server* signs people in and issues tokens.
+### 2.6 Demonstrating with an MCP-compatible AI client
 
-Registro already signs people in with Supabase Auth, and Supabase can act as an OAuth 2.1 authorization server. So I didn't need a second account system: assistants sign in as existing Registro users.
+The demo video shows ChatGPT using the server end to end:
+1. I ask what's happening this week, and ChatGPT finds the events through Registro.
+2. I ask about one event, and ChatGPT shows its details and spots left.
+3. I ask it to register me, approve the action, and ChatGPT confirms it.
+4. I ask what I'm registered for, and ChatGPT lists my events.
+5. The same registrations appear on the Registro website.
 
-```mermaid
-sequenceDiagram
-    actor P as Person
-    participant A as Assistant
-    participant M as MCP server
-    participant S as Supabase Auth
-    participant W as registro.world
-    participant API as Registro API
+My proposal also named Gemini. I tested with ChatGPT and Claude only. The server follows the MCP standard, so any MCP-compatible assistant should be able to connect, but I have not verified Gemini myself.
 
-    A->>M: call a tool (no token)
-    M-->>A: 401 + where to sign in
-    A->>S: discover endpoints, register as a client
-    A->>P: open the sign-in page
-    P->>W: sign in, then "Let ChatGPT use Registro?" → Allow
-    W->>S: approve the request
-    S-->>A: authorization code → access token (PKCE)
-    A->>M: call a tool + Bearer token
-    M->>S: is this token valid?
-    M->>API: same request + same token
-    API->>S: verifies it again
-    API-->>M: result
-    M-->>A: summary
-```
+## 3. Individual work and the team project
 
-What I built for each part:
+My proposal described this as individual work beyond the team project. Here is how the two divide.
 
-- **MCP server.** A call without a valid token gets `401` with a `WWW-Authenticate` header. The header points to the server's protected-resource metadata (`/.well-known/oauth-protected-resource/mcp`), which names Supabase as the authorization server. Before any tool runs, `SupabaseTokenVerifier` asks Supabase whether the token belongs to a real, signed-in user. The answer is cached for 60 seconds, so a conversation doesn't re-check on every call but a sign-out still takes effect quickly.
-- **Supabase configuration.** I turned on Supabase's OAuth 2.1 server, pointed its authorization path at Registro's consent screen, enabled dynamic client registration (so Claude and ChatGPT can register themselves), and restricted redirects to Registro's own domains. Supabase handles discovery, the authorization-code flow with PKCE, and refresh tokens.
-- **Consent screen.** This is a new page on the website at `/oauth/consent`. It requires the person to be signed in. It shows which assistant is asking, lists what it will be able to do, and shows where it will return to. It then records **Allow** or **Don't allow**. The route that records the decision refuses cross-site requests, so another website can't approve on someone's behalf.
-- **Defence in depth.** The Registro API verifies the token again on every request, so it never relies on the MCP server's check alone.
+**What I built for the honors contract:**
+- the MCP server and its tests (`registro_mcp/`);
+- the consent screen on the website;
+- the Supabase sign-in configuration;
+- the hosting.
 
-**Permissions** follow from the person's own account. A person can only see their own registrations and register themselves. Personal tools called without sign-in return "You need to sign in to Registro for this" instead of failing silently.
+**What I reused from the team project:**
+- the Registro API, built by my teammates, which I call without changing its rules;
+- the data layer behind it.
 
-## 6. Testing
+## 4. Limits and next steps
 
-### Automated tests
+- **Token scope.** A sign-in token is issued to the person for Registro in general, not to the MCP server specifically. The server checks who the person is, but not which server the token was meant for. Supabase supports a custom hook that could tie tokens to the server.
+- **Search.** Search matches keywords. A broad request like "something fun with music" depends on the AI choosing good keywords. Smarter search in the API would help every client, not just assistants.
+- **Open registration.** Any assistant can register itself with Registro's sign-in server so that connecting is easy. For a real launch, I would review or restrict which assistants can connect.
 
-`pytest` runs **14 tests, all passing** (last run 1 December 2026, 2.5 s). They never touch real services: the Registro API and Supabase are replaced with fake HTTP transports (`httpx.MockTransport`).
+## 5. What I learned
 
-**Tool tests (9)** drive the server through a real MCP client in the same process:
-- the server offers the proposal's tools, with the right read and write hints;
-- search passes its filters to the API and returns summaries;
-- an unknown time window is rejected by the input schema;
-- event details include the description;
-- personal tools ask for sign-in first;
-- registering forwards the signed-in person's token;
-- a full event produces a plain explanation, not a crash;
-- My events hides past events unless asked;
-- an unreachable API produces a plain answer.
+- **Writing for an AI is interface design.** The tool names and descriptions are what the AI reads, so they work like a user interface. Broad questions such as "anything fun this weekend?" found nothing through keyword search until I told the AI to also look at what's upcoming.
+- **OAuth from the other side.** I had used "Sign in with…" buttons before, but this time I had to make Registro the thing being signed into. Reusing the team's existing sign-in system meant the whole feature came down to configuration, one token check, and one consent page.
+- **Build on the team's work, not around it.** Calling the existing API kept my individual work cleanly separate from the team's. It also meant every rule my teammates wrote applied to assistants without extra work.
 
-**Hosted sign-in tests (5)** run the HTTP app:
-- the server tells assistants where to sign in (protected-resource metadata);
-- a call without a token is refused;
-- a token Supabase rejects is refused;
-- a signed-in call reaches the API as that person;
-- a request for another host is refused.
+Thank you for supporting this contract.
 
-### End-to-end tests with real assistants
+Sincerely,
+Kwabena Adu Adjei
 
-- **Claude.** I added the server as a custom connector, signed in through the consent screen, and called the tools from Claude. They returned the live upcoming events from registro.world.
-- **ChatGPT.** I added it as a custom MCP server and signed in through the consent screen. Then I ran the demo:
-  - ChatGPT searched this week's events and recommended some;
-  - it showed one event's details, including spots left;
-  - it registered me for Open Mic Night, and its spots went from 80 to 79;
-  - it listed my registrations;
-  - the event appeared under My events on registro.world.
-
-  Before running `register_for_event`, ChatGPT stopped and asked me to approve it; the read tools ran without asking. That is the read and write hints at work. All of this is in the demo video.
-- **Ask Registro.** The chat on the Registro website uses this server as its toolset. Its backend lists the MCP server's tools, gives them to the model, and calls them with the signed-in visitor's token. So every Ask Registro conversation also exercises the MCP server. Its backend has 15 tests of its own, all passing.
-
-## 7. Deployment
-
-The server runs on Vercel as its own project, `registro-mcp`, next to the team's API (`registro-api`) and website (`registro`). It is configured with four environment variables:
-- its public URL;
-- the Supabase project URL;
-- the Supabase publishable key (a public value);
-- the API URL.
-
-Python projects on Vercel need an explicit `"framework": "fastapi"` setting to serve an ASGI app, which the server's `vercel.json` provides. The README has step-by-step setup for local development, hosting, and connecting Claude or ChatGPT.
-
-## 8. Limits and future work
-
-- **Token audience.** Supabase issues tokens to Registro users in general (`aud: authenticated`), not to this server specifically. So the server checks *who* the person is rather than *which server* the token was meant for. A Supabase custom access-token hook could bind tokens to the MCP server's URL.
-- **Search quality.** Search uses the API's keyword match. A request like "something fun with music" depends on the model choosing good keywords and categories. Semantic search in the API would help every client, not just assistants.
-- **Rate limiting.** There is none at the MCP layer yet. Supabase's and the hosting platform's limits apply.
-- **Dynamic client registration** is open so that any assistant can connect. For a production launch I would review registered clients or restrict registration.
-
-## 9. What I learned
-
-- **Writing for a model.** Docstrings and parameter descriptions are effectively the user interface. For example, broad requests ("anything fun this weekend?") found nothing through keyword search until the instructions told the model to also look at what's upcoming.
-- **OAuth from the resource-server side.** By reusing the team's existing identity provider as the authorization server, the whole sign-in feature came down to configuration, one token verifier, and one consent page.
-- **Thin adapters.** Building on the team's API, rather than around it, kept my individual work separate from the team project. It also meant every rule my teammates wrote applies to assistants for free.
+---
 
 ## Deliverables
 
 | Deliverable | Where |
 |---|---|
-| Source code | `registro_mcp/` in https://github.com/resgistro-team/registro, plus the consent screen in `frontend/src/app/(auth)/oauth/` |
-| Technical report | This document (`registro_mcp/REPORT.md`) |
-| Demo video | Submitted alongside this report |
-| README | `registro_mcp/README.md`: setup, the tools, hosting, and connecting an assistant |
-| Architecture notes | `registro_mcp/ARCHITECTURE.md` |
+| Source code | https://github.com/resgistro-team/registro/tree/main/registro_mcp, plus the consent screen in `frontend/src/app/(auth)/oauth/` |
+| Technical report | This document |
+| Demo video | Submitted with this report |
+| README | `registro_mcp/README.md` |
