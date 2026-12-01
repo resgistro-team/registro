@@ -138,7 +138,7 @@ What I built for each part:
 - **ChatGPT.** I added it as a custom MCP server and signed in through the consent screen. Then I ran the demo:
   - ChatGPT searched this week's events and recommended some;
   - it showed one event's details, including spots left;
-  - it registered me, and the event's spots went from 120 to 119;
+  - it registered me for Open Mic Night, and its spots went from 80 to 79;
   - it listed my registrations;
   - the event appeared under My events on registro.world.
 
