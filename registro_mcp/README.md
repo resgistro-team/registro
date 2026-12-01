@@ -62,7 +62,11 @@ The server is meant to run on Vercel, next to the API, as its own project (`regi
    - `REGISTRO_API_URL`: `https://registro-api-eight.vercel.app`
 
    Then deploy with `vercel deploy --prod`.
-3. **Connect an assistant**: in Claude, go to **Settings → Connectors → Add custom connector** and paste the `MCP_PUBLIC_URL`. Claude sends you to registro.world to sign in and press **Allow**.
+3. **Connect an assistant.** The assistant signs you in at registro.world, where you press **Allow**.
+   - **Claude**: **Settings → Connectors → Add custom connector**, then paste the `MCP_PUBLIC_URL`.
+   - **ChatGPT**: **Plugins → Add → Add custom MCP server**. Name it Registro, paste the `MCP_PUBLIC_URL` under **Server URL**, keep **Authentication** on **OAuth**, tick **I understand and want to continue**, then **Create as a plugin**.
+
+   Then ask something like "what's happening on Registro this week?"
 
 ## Files
 
